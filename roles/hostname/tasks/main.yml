@@ -1,0 +1,4 @@
+---
+- name: Configure server hostname
+  ansible.builtin.hostname:
+    name: "{{ server_hostname }}"

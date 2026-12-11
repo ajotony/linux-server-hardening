@@ -1,0 +1,7 @@
+---
+- name: Provision administrative users
+  hosts: linux_servers
+  become: true
+
+  roles:
+    - users

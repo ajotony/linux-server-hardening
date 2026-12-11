@@ -1,0 +1,10 @@
+---
+extends: default
+
+ignore: |
+  inventory/staging/group_vars/vault.yml
+
+rules:
+  line-length:
+    max: 120
+    level: error

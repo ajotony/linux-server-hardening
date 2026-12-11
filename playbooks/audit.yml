@@ -1,0 +1,7 @@
+---
+- name: Audit Linux server compliance
+  hosts: linux_servers
+  become: true
+
+  roles:
+    - compliance

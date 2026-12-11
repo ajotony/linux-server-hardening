@@ -1,0 +1,7 @@
+---
+- name: Configure Linux host firewall
+  hosts: linux_servers
+  become: true
+
+  roles:
+    - firewall

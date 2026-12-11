@@ -1,0 +1,22 @@
+---
+- name: Ensure administrative group exists
+  ansible.builtin.group:
+    name: sudo
+    state: present
+
+- name: Create administrative user
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: "{{ admin_user_groups | join(',') }}"
+    append: true
+    shell: "{{ admin_user_shell }}"
+    create_home: true
+    state: "{{ admin_user_state }}"
+
+- name: Install administrative user's SSH public key
+  ansible.posix.authorized_key:
+    user: "{{ admin_user }}"
+    path: "/home/{{ admin_user }}/.ssh/authorized_keys"
+    key: "{{ admin_user_ssh_public_key }}"
+    state: present
+    manage_dir: true

@@ -1,0 +1,23 @@
+---
+firewall_ssh_port: 22
+firewall_default_incoming: deny
+firewall_default_outgoing: allow
+firewall_default_routed: deny
+firewall_logging: low
+
+# Kernel network security baseline
+firewall_sysctl_settings:
+  - name: net.ipv4.ip_forward
+    value: "0"
+
+  - name: net.ipv4.tcp_syncookies
+    value: "1"
+
+  - name: net.ipv4.conf.all.accept_redirects
+    value: "0"
+
+  - name: net.ipv4.conf.default.accept_redirects
+    value: "0"
+
+  - name: net.ipv4.conf.all.send_redirects
+    value: "0"

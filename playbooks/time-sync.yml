@@ -1,0 +1,7 @@
+---
+- name: Configure Linux time synchronization
+  hosts: linux_servers
+  become: true
+
+  roles:
+    - time_sync

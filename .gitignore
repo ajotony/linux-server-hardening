@@ -1,0 +1,56 @@
+
+# ==========================================
+# ANSIBLE
+# ==========================================
+
+*.retry
+.ansible/
+
+# ==========================================
+# SECRETS AND CREDENTIALS
+# ==========================================
+
+.vault_pass
+.vault-password
+vault-password
+vault-password.txt
+vault-pass*
+
+# Private SSH keys
+id_rsa
+id_ed25519
+*.key
+*.pem
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# ==========================================
+# GENERATED REPORTS
+# ==========================================
+
+reports/*
+!reports/.gitkeep
+
+# ==========================================
+# PYTHON
+# ==========================================
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ==========================================
+# EDITORS AND OPERATING SYSTEM
+# ==========================================
+
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

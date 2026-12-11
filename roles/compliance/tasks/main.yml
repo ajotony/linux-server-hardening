@@ -1,0 +1,241 @@
+---
+# Initialize compliance results for each managed server.
+- name: Initialize compliance results
+  ansible.builtin.set_fact:
+    compliance_results: []
+
+# -------------------------------------------------------
+# 1. SSH SECURITY AUDIT
+# -------------------------------------------------------
+
+- name: Inspect effective SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: compliance_ssh
+  changed_when: false
+  failed_when: false
+
+- name: Record SSH compliance results
+  ansible.builtin.set_fact:
+    compliance_results: "{{ compliance_results + [item] }}"
+  loop:
+    - control: SSH-01
+      description: Root SSH login disabled
+      passed: "{{ compliance_ssh.rc == 0 and 'permitrootlogin no' in compliance_ssh.stdout }}"
+
+    - control: SSH-02
+      description: Password authentication disabled
+      passed: "{{ compliance_ssh.rc == 0 and 'passwordauthentication no' in compliance_ssh.stdout }}"
+
+    - control: SSH-03
+      description: Public key authentication enabled
+      passed: "{{ compliance_ssh.rc == 0 and 'pubkeyauthentication yes' in compliance_ssh.stdout }}"
+
+# -------------------------------------------------------
+# 2. ADMINISTRATIVE ACCESS AUDIT
+# -------------------------------------------------------
+
+- name: Inspect administrative user
+  ansible.builtin.command: "id -nG {{ compliance_admin_user }}"
+  register: compliance_admin
+  changed_when: false
+  failed_when: false
+
+
+- name: Verify administrative user sudo access
+  ansible.builtin.command: sudo -n true
+  become: true
+  become_user: "{{ compliance_admin_user }}"
+  register: compliance_sudo
+  changed_when: false
+  failed_when: false
+
+
+- name: Record administrative access compliance
+  ansible.builtin.set_fact:
+    compliance_results: "{{ compliance_results + [item] }}"
+  loop:
+    - control: ACCESS-01
+      description: Administrative user exists
+      passed: "{{ compliance_admin.rc == 0 }}"
+
+    - control: ACCESS-02
+      description: Administrative user belongs to sudo group
+      passed: "{{ compliance_admin.rc == 0 and 'sudo' in compliance_admin.stdout.split() }}"
+
+    - control: ACCESS-03
+      description: Administrative user has non-interactive sudo access
+      passed: "{{ compliance_sudo.rc == 0 }}"
+
+# -------------------------------------------------------
+# 3. FIREWALL AUDIT
+# -------------------------------------------------------
+
+- name: Inspect UFW firewall status
+  ansible.builtin.command: ufw status verbose
+  register: compliance_firewall
+  changed_when: false
+  failed_when: false
+
+- name: Identify SSH firewall rules
+  ansible.builtin.set_fact:
+    compliance_ssh_firewall_rules: >-
+      {{
+        compliance_firewall.stdout_lines
+        | select('match', '^' ~ compliance_ssh_port|string ~ '(/tcp)?\\s+ALLOW')
+        | list
+      }}
+
+- name: Normalize approved SSH management source
+  ansible.builtin.set_fact:
+    compliance_approved_ssh_source: >-
+      {{ firewall_ssh_allowed_ipv4 | regex_replace('/32$', '') }}
+
+- name: Record firewall compliance results
+  ansible.builtin.set_fact:
+    compliance_results: "{{ compliance_results + [item] }}"
+  loop:
+    - control: FW-01
+      description: UFW firewall is active
+      passed: "{{ compliance_firewall.rc == 0 and 'Status: active' in compliance_firewall.stdout }}"
+
+    - control: FW-02
+      description: Default inbound firewall policy is deny
+      passed: "{{ compliance_firewall.rc == 0 and 'Default: deny (incoming)' in compliance_firewall.stdout }}"
+
+    - control: FW-03
+      description: SSH is allowed from the approved source without unrestricted SSH rules
+      passed: >-
+        {{
+          compliance_firewall.rc == 0
+          and compliance_ssh_firewall_rules | length > 0
+          and (
+            compliance_ssh_firewall_rules
+            | select('search', compliance_approved_ssh_source)
+            | list
+            | length > 0
+          )
+          and (
+            compliance_ssh_firewall_rules
+            | select('search', '\\s(Anywhere|0\\.0\\.0\\.0/0|::/0)(\\s|$)')
+            | list
+            | length == 0
+          )
+        }}
+# -------------------------------------------------------
+# 4. TIME SYNCHRONIZATION AUDIT
+# -------------------------------------------------------
+
+- name: Gather service facts
+  ansible.builtin.service_facts:
+
+- name: Inspect Chrony service
+  ansible.builtin.set_fact:
+    compliance_chrony_active: >-
+      {{
+        ansible_facts.services['chrony.service'].state == 'running'
+        if 'chrony.service' in ansible_facts.services
+        else false
+      }}
+
+- name: Record time synchronization compliance
+  ansible.builtin.set_fact:
+    compliance_results: "{{ compliance_results + [item] }}"
+  loop:
+    - control: TIME-01
+      description: Chrony service is active
+      passed: "{{ compliance_chrony_active }}"
+
+# -------------------------------------------------------
+# 5. KERNEL SECURITY AUDIT
+# -------------------------------------------------------
+
+- name: Inspect kernel security parameters
+  ansible.builtin.command: "sysctl -n {{ item.name }}"
+  loop: "{{ compliance_sysctl_settings }}"
+  register: compliance_sysctl
+  changed_when: false
+  failed_when: false
+  loop_control:
+    label: "{{ item.control }}"
+
+- name: Record kernel compliance results
+  ansible.builtin.set_fact:
+    compliance_results: >-
+      {{
+        compliance_results + [{
+          'control': item.item.control,
+          'description': item.item.name ~ ' expected ' ~ item.item.value,
+          'passed': (
+            item.rc == 0 and
+            item.stdout | trim == item.item.value
+          )
+        }]
+      }}
+  loop: "{{ compliance_sysctl.results }}"
+  loop_control:
+    label: "{{ item.item.control }}"
+
+# -------------------------------------------------------
+# 6. COMPLIANCE REPORT
+# -------------------------------------------------------
+
+- name: Display compliance report
+  ansible.builtin.debug:
+    msg: |
+      ========================================
+      LINUX SECURITY COMPLIANCE REPORT
+      ========================================
+      Host: {{ inventory_hostname }}
+
+      {% for result in compliance_results %}
+      {{ result.control }} | {{ 'PASS' if result.passed | bool else 'FAIL' }} | {{ result.description }}
+      {% endfor %}
+
+      ----------------------------------------
+      Passed: {{ compliance_results | selectattr('passed', 'true') | list | length }}
+      Failed: {{ compliance_results | rejectattr('passed', 'true') | list | length }}
+      Total:  {{ compliance_results | length }}
+      ========================================
+
+# -------------------------------------------------------
+# 7. PERSIST COMPLIANCE REPORT
+# -------------------------------------------------------
+
+- name: Ensure compliance report directory exists on controller
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/../reports/compliance"
+    state: directory
+    mode: "0750"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Save compliance report on controller
+  ansible.builtin.copy:
+    dest: "{{ playbook_dir }}/../reports/compliance/{{ inventory_hostname }}.json"
+    content: |
+      {{
+        {
+          'hostname': inventory_hostname,
+          'generated_at': ansible_date_time.iso8601,
+          'summary': {
+            'passed': compliance_results | selectattr('passed', 'true') | list | length,
+            'failed': compliance_results | rejectattr('passed', 'true') | list | length,
+            'total': compliance_results | length
+          },
+          'results': compliance_results
+        } | to_nice_json
+      }}
+    mode: "0640"
+  delegate_to: localhost
+  become: false
+
+- name: Enforce compliance policy
+  ansible.builtin.assert:
+    that:
+      - (compliance_results | selectattr('passed', 'equalto', false) | list | length) == 0
+    fail_msg: >-
+      Compliance audit failed on {{ inventory_hostname }}.
+      Review the compliance report and remediate the failed controls.
+    success_msg: "All compliance controls passed on {{ inventory_hostname }}."
+  when: compliance_fail_on_error | bool

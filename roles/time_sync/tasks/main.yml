@@ -1,0 +1,14 @@
+---
+- name: Install Chrony
+  ansible.builtin.apt:
+    name: "{{ time_sync_package }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable and start Chrony
+  ansible.builtin.service:
+    name: "{{ time_sync_service }}"
+    state: "{{ time_sync_service_state }}"
+    enabled: "{{ time_sync_service_enabled }}"
+  when: not ansible_check_mode

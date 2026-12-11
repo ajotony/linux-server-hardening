@@ -1,0 +1,6 @@
+---
+ansible_connection: ssh
+ansible_python_interpreter: auto_silent
+
+debian_lab_host: "{{ lookup('env', 'DEBIAN_LAB_HOST') }}"
+ubuntu_lab_host: "{{ lookup('env', 'UBUNTU_LAB_HOST') }}"

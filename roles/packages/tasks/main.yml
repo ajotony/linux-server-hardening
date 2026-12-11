@@ -1,0 +1,10 @@
+---
+- name: Refresh APT package cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install baseline operational packages
+  ansible.builtin.apt:
+    name: "{{ baseline_packages }}"
+    state: present

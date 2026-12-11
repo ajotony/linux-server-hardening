@@ -1,0 +1,15 @@
+---
+# Administrative account managed by Ansible
+
+admin_user: devopsadmin
+
+admin_user_groups:
+  - sudo
+
+admin_user_shell: /bin/bash
+
+admin_user_state: present
+
+admin_user_ssh_public_key: "{{ lookup('file', lookup('env', 'ADMIN_SSH_PUBLIC_KEY_FILE')) }}"
+
+firewall_ssh_allowed_ipv4: "{{ lookup('env', 'SSH_ALLOWED_SOURCE_CIDR') }}"

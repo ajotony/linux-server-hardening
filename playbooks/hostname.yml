@@ -1,0 +1,7 @@
+---
+- name: Configure Linux server hostnames
+  hosts: linux_servers
+  become: true
+
+  roles:
+    - hostname

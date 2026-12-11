@@ -1,0 +1,26 @@
+---
+- name: Install SSH hardening configuration
+  ansible.builtin.template:
+    src: 00-ansible-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-ansible-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/usr/sbin/sshd -t -f %s"
+  notify: Reload SSH
+
+- name: Verify effective SSH configuration
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: ssh_effective_config
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Assert required SSH security settings
+  ansible.builtin.assert:
+    that:
+      - "'permitrootlogin no' in ssh_effective_config.stdout"
+      - "'passwordauthentication no' in ssh_effective_config.stdout"
+      - "'pubkeyauthentication yes' in ssh_effective_config.stdout"
+    fail_msg: "Effective SSH configuration does not meet the required security policy."
+    success_msg: "SSH security configuration verified."
+  when: not ansible_check_mode

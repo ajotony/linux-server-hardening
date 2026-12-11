@@ -1,0 +1,30 @@
+---
+- name: Remediate Linux server configuration drift
+  hosts: linux_servers
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Restore administrative users
+      ansible.builtin.include_role:
+        name: users
+
+    - name: Restore SSH security configuration
+      ansible.builtin.include_role:
+        name: ssh_hardening
+
+    - name: Restore hostname configuration
+      ansible.builtin.include_role:
+        name: hostname
+
+    - name: Restore time synchronization
+      ansible.builtin.include_role:
+        name: time_sync
+
+    - name: Restore baseline packages
+      ansible.builtin.include_role:
+        name: packages
+
+    - name: Restore firewall and kernel security settings
+      ansible.builtin.include_role:
+        name: firewall

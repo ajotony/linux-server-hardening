@@ -1,0 +1,10 @@
+---
+baseline_packages:
+  - ca-certificates
+  - curl
+  - jq
+  - unzip
+  - rsync
+  - dnsutils
+  - lsof
+  - vim

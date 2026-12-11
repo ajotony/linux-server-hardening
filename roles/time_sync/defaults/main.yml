@@ -1,0 +1,5 @@
+---
+time_sync_package: chrony
+time_sync_service: chrony
+time_sync_service_state: started
+time_sync_service_enabled: true
