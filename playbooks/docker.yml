@@ -1,0 +1,8 @@
+---
+- name: Configure docker
+  hosts: "{{ linux_target | default('linux_servers') }}"
+  become: true
+
+  roles:
+    - role: docker
+      when: docker_enabled | bool

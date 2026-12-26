@@ -1,22 +1,37 @@
 ---
-- name: Ensure administrative group exists
-  ansible.builtin.group:
+- name: Require a public key for the administrator
+  ansible.builtin.assert:
+    that:
+      - admin_user_ssh_public_key | trim is match('^(ssh-|ecdsa-|sk-)')
+    fail_msg: Set ADMIN_SSH_PUBLIC_KEY_FILE to the administrator's public key file.
+
+- name: Install sudo
+  ansible.builtin.apt:
     name: sudo
     state: present
+    update_cache: true
+    cache_valid_time: 3600
 
-- name: Create administrative user
+- name: Create the administrative user
   ansible.builtin.user:
     name: "{{ admin_user }}"
-    groups: "{{ admin_user_groups | join(',') }}"
+    groups: sudo
     append: true
     shell: "{{ admin_user_shell }}"
     create_home: true
-    state: "{{ admin_user_state }}"
 
-- name: Install administrative user's SSH public key
+- name: Install the administrator's SSH public key
   ansible.posix.authorized_key:
     user: "{{ admin_user }}"
-    path: "/home/{{ admin_user }}/.ssh/authorized_keys"
     key: "{{ admin_user_ssh_public_key }}"
     state: present
-    manage_dir: true
+  when: not ansible_check_mode
+
+- name: Manage the administrator's sudo policy
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "/etc/sudoers.d/90-ansible-{{ admin_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s

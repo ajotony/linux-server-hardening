@@ -16,3 +16,9 @@
 
 - name: Configure firewall and kernel security
   ansible.builtin.import_playbook: firewall.yml
+
+- name: Configure Docker
+  ansible.builtin.import_playbook: docker.yml
+
+- name: Configure Fail2ban
+  ansible.builtin.import_playbook: fail2ban.yml

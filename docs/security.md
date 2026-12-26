@@ -23,7 +23,8 @@ The framework manages a dedicated administrative account and its sudo privileges
 
 Administrative access should follow least-privilege principles.
 
-Unrestricted passwordless sudo should only be used where explicitly justified by the automation requirements and organizational security policy.
+The admin account has passwordless sudo so that Ansible can run unattended. Set `admin_sudo_passwordless: false`
+if your policy forbids it; ACCESS-03 will then fail by design.
 
 ## Firewall Security
 
@@ -57,6 +58,12 @@ Never commit:
 - Unencrypted environment secrets.
 
 Environment-specific values should be supplied through secure local configuration or an approved secret-management platform.
+
+## Docker and Fail2ban
+
+Docker is opt-in. Published ports bypass UFW, so on the default bridge network they bind to
+`127.0.0.1` (Compose networks need the address written in the port mapping), and no account is added to
+the `docker` group. Fail2ban watches SSH and never bans the management network.
 
 ## GitHub Security
 

@@ -1,6 +1,6 @@
 ---
 - name: Apply SSH security baseline
-  hosts: linux_servers
+  hosts: "{{ linux_target | default('linux_servers') }}"
   become: true
 
   roles:

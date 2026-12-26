@@ -95,6 +95,8 @@ ansible-playbook playbooks/hostname.yml
 ansible-playbook playbooks/time-sync.yml
 ansible-playbook playbooks/packages.yml
 ansible-playbook playbooks/firewall.yml
+ansible-playbook playbooks/docker.yml
+ansible-playbook playbooks/fail2ban.yml
 ```
 
 ## Compliance Auditing

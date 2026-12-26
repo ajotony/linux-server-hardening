@@ -1,0 +1,11 @@
+# Managed by Ansible. Do not edit manually.
+
+[sshd]
+enabled = true
+port = {{ ssh_port }}
+backend = systemd
+bantime = {{ fail2ban_bantime }}
+findtime = {{ fail2ban_findtime }}
+maxretry = {{ fail2ban_maxretry }}
+# Never ban the management network.
+ignoreip = 127.0.0.1/8 ::1 {{ firewall_ssh_allowed_source }}

@@ -1,5 +1,9 @@
 # Managed by Ansible. Do not edit manually.
+# The 00- prefix matters: sshd keeps the first value it reads for each option.
 
 PermitRootLogin {{ ssh_permit_root_login }}
 PasswordAuthentication {{ ssh_password_authentication }}
+KbdInteractiveAuthentication no
 PubkeyAuthentication {{ ssh_pubkey_authentication }}
+X11Forwarding {{ ssh_x11_forwarding }}
+MaxAuthTries {{ ssh_max_auth_tries }}

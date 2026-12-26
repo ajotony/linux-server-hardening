@@ -1,26 +1,88 @@
 ---
-- name: Install SSH hardening configuration
-  ansible.builtin.template:
-    src: 00-ansible-hardening.conf.j2
-    dest: /etc/ssh/sshd_config.d/00-ansible-hardening.conf
-    owner: root
-    group: root
-    mode: "0644"
-    validate: "/usr/sbin/sshd -t -f %s"
-  notify: Reload SSH
+- name: Install OpenSSH server
+  ansible.builtin.apt:
+    name: openssh-server
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
 
-- name: Verify effective SSH configuration
-  ansible.builtin.command: /usr/sbin/sshd -T
-  register: ssh_effective_config
-  changed_when: false
+# Lockout protection: never turn off passwords unless a key login is possible.
+- name: Read the administrator's authorized keys
+  ansible.builtin.slurp:
+    src: "/home/{{ admin_user }}/.ssh/authorized_keys"
+  register: ssh_hardening_keys
   when: not ansible_check_mode
 
-- name: Assert required SSH security settings
+- name: Require an installed administrator key
   ansible.builtin.assert:
     that:
-      - "'permitrootlogin no' in ssh_effective_config.stdout"
-      - "'passwordauthentication no' in ssh_effective_config.stdout"
-      - "'pubkeyauthentication yes' in ssh_effective_config.stdout"
-    fail_msg: "Effective SSH configuration does not meet the required security policy."
-    success_msg: "SSH security configuration verified."
+      - ssh_hardening_keys.content | b64decode | trim | length > 0
+    fail_msg: "{{ admin_user }} has no authorized key; refusing to disable password login."
   when: not ansible_check_mode
+
+# Socket-activated SSH may not have created this yet, and sshd -t needs it.
+- name: Ensure the sshd runtime directory exists
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    mode: "0755"
+
+- name: Apply the SSH drop-in, restoring the old one if validation fails
+  block:
+    - name: Install SSH hardening configuration
+      ansible.builtin.template:
+        src: 00-ansible-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-ansible-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      register: ssh_hardening_dropin
+      notify: Reload SSH
+
+    - name: Validate the complete SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Read the effective SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: ssh_hardening_effective
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Verify the effective SSH policy
+      ansible.builtin.assert:
+        that:
+          - "'permitrootlogin ' ~ ssh_permit_root_login in ssh_hardening_effective.stdout_lines"
+          - "'passwordauthentication ' ~ ssh_password_authentication in ssh_hardening_effective.stdout_lines"
+          - "'pubkeyauthentication ' ~ ssh_pubkey_authentication in ssh_hardening_effective.stdout_lines"
+          - "'x11forwarding ' ~ ssh_x11_forwarding in ssh_hardening_effective.stdout_lines"
+          - "'maxauthtries ' ~ ssh_max_auth_tries in ssh_hardening_effective.stdout_lines"
+          - "'port ' ~ ssh_port in ssh_hardening_effective.stdout_lines"
+        fail_msg: Effective SSH configuration does not match the policy.
+      when: not ansible_check_mode
+
+  rescue:
+    - name: Restore the previous drop-in
+      ansible.builtin.copy:
+        src: "{{ ssh_hardening_dropin.backup_file }}"
+        dest: /etc/ssh/sshd_config.d/00-ansible-hardening.conf
+        remote_src: true
+        mode: "0644"
+      when: ssh_hardening_dropin.backup_file is defined
+
+    - name: Remove the new drop-in when there was none before
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-ansible-hardening.conf
+        state: absent
+      when:
+        - ssh_hardening_dropin is changed
+        - ssh_hardening_dropin.backup_file is not defined
+
+    - name: Stop without reloading SSH
+      ansible.builtin.fail:
+        msg: SSH validation failed. The previous configuration was restored.
+
+- name: Reload SSH now, so later steps see the running policy
+  ansible.builtin.meta: flush_handlers

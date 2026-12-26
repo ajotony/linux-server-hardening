@@ -1,0 +1,24 @@
+---
+- name: Install Fail2ban
+  ansible.builtin.apt:
+    # python3-systemd lets Fail2ban read the journal (Debian 12 has no auth.log).
+    name: [fail2ban, python3-systemd]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Configure the SSH jail
+  ansible.builtin.template:
+    src: sshd.local.j2
+    dest: /etc/fail2ban/jail.d/sshd.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Fail2ban
+
+- name: Enable and start Fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+  when: not ansible_check_mode
