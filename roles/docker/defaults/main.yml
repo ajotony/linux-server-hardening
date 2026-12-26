@@ -1,0 +1,12 @@
+---
+docker_daemon_config:
+  # On the default bridge network, published ports listen on localhost unless a
+  # container names another address. User-defined (Compose) networks are not
+  # covered: write 127.0.0.1:8080:80 there. Docker's rules bypass UFW.
+  ip: 127.0.0.1
+  live-restore: true
+  no-new-privileges: true
+  log-driver: json-file
+  log-opts:
+    max-size: 10m
+    max-file: "3"

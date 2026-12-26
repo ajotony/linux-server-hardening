@@ -20,22 +20,27 @@
   loop:
     - control: SSH-01
       description: Root SSH login disabled
-      passed: "{{ compliance_ssh.rc == 0 and 'permitrootlogin no' in compliance_ssh.stdout }}"
-
+      passed: "{{ 'permitrootlogin ' ~ ssh_permit_root_login in compliance_ssh.stdout_lines | default([]) }}"
     - control: SSH-02
       description: Password authentication disabled
-      passed: "{{ compliance_ssh.rc == 0 and 'passwordauthentication no' in compliance_ssh.stdout }}"
-
+      passed: >-
+        {{ 'passwordauthentication ' ~ ssh_password_authentication in compliance_ssh.stdout_lines | default([]) }}
     - control: SSH-03
       description: Public key authentication enabled
-      passed: "{{ compliance_ssh.rc == 0 and 'pubkeyauthentication yes' in compliance_ssh.stdout }}"
+      passed: "{{ 'pubkeyauthentication ' ~ ssh_pubkey_authentication in compliance_ssh.stdout_lines | default([]) }}"
+    - control: SSH-04
+      description: X11 forwarding disabled
+      passed: "{{ 'x11forwarding ' ~ ssh_x11_forwarding in compliance_ssh.stdout_lines | default([]) }}"
+    - control: SSH-05
+      description: Authentication attempts limited
+      passed: "{{ 'maxauthtries ' ~ ssh_max_auth_tries in compliance_ssh.stdout_lines | default([]) }}"
 
 # -------------------------------------------------------
 # 2. ADMINISTRATIVE ACCESS AUDIT
 # -------------------------------------------------------
 
 - name: Inspect administrative user
-  ansible.builtin.command: "id -nG {{ compliance_admin_user }}"
+  ansible.builtin.command: "id -nG {{ admin_user }}"
   register: compliance_admin
   changed_when: false
   failed_when: false
@@ -44,10 +49,12 @@
 - name: Verify administrative user sudo access
   ansible.builtin.command: sudo -n true
   become: true
-  become_user: "{{ compliance_admin_user }}"
+  become_user: "{{ admin_user }}"
   register: compliance_sudo
   changed_when: false
   failed_when: false
+  # A fresh server has no admin user yet; report that instead of crashing.
+  when: compliance_admin.rc == 0
 
 
 - name: Record administrative access compliance
@@ -64,7 +71,7 @@
 
     - control: ACCESS-03
       description: Administrative user has non-interactive sudo access
-      passed: "{{ compliance_sudo.rc == 0 }}"
+      passed: "{{ compliance_sudo.rc | default(1) == 0 }}"
 
 # -------------------------------------------------------
 # 3. FIREWALL AUDIT
@@ -81,14 +88,13 @@
     compliance_ssh_firewall_rules: >-
       {{
         compliance_firewall.stdout_lines
-        | select('match', '^' ~ compliance_ssh_port|string ~ '(/tcp)?\\s+ALLOW')
+        | select('match', '^' ~ ssh_port|string ~ '(/tcp)?( [(]v6[)])? +ALLOW')
         | list
       }}
 
 - name: Normalize approved SSH management source
   ansible.builtin.set_fact:
-    compliance_approved_ssh_source: >-
-      {{ firewall_ssh_allowed_ipv4 | regex_replace('/32$', '') }}
+    compliance_ssh_source: "{{ firewall_ssh_allowed_source | regex_replace('/(32|128)$', '') }}"
 
 - name: Record firewall compliance results
   ansible.builtin.set_fact:
@@ -103,24 +109,17 @@
       passed: "{{ compliance_firewall.rc == 0 and 'Default: deny (incoming)' in compliance_firewall.stdout }}"
 
     - control: FW-03
-      description: SSH is allowed from the approved source without unrestricted SSH rules
+      description: Every SSH allow rule is limited to the approved source
+      # An unset source fails, and so does any rule (IPv4 or IPv6) without it.
       passed: >-
         {{
-          compliance_firewall.rc == 0
+          compliance_ssh_source | length > 0
           and compliance_ssh_firewall_rules | length > 0
-          and (
-            compliance_ssh_firewall_rules
-            | select('search', compliance_approved_ssh_source)
-            | list
-            | length > 0
-          )
-          and (
-            compliance_ssh_firewall_rules
-            | select('search', '\\s(Anywhere|0\\.0\\.0\\.0/0|::/0)(\\s|$)')
-            | list
-            | length == 0
-          )
+          and compliance_ssh_firewall_rules
+              | reject('search', ' ' ~ (compliance_ssh_source | regex_escape) ~ '( |$)')
+              | list | length == 0
         }}
+
 # -------------------------------------------------------
 # 4. TIME SYNCHRONIZATION AUDIT
 # -------------------------------------------------------
@@ -151,7 +150,7 @@
 
 - name: Inspect kernel security parameters
   ansible.builtin.command: "sysctl -n {{ item.name }}"
-  loop: "{{ compliance_sysctl_settings }}"
+  loop: "{{ sysctl_settings }}"
   register: compliance_sysctl
   changed_when: false
   failed_when: false
@@ -176,7 +175,19 @@
     label: "{{ item.item.control }}"
 
 # -------------------------------------------------------
-# 6. COMPLIANCE REPORT
+# 6. FAIL2BAN AND DOCKER AUDIT (when enabled)
+# -------------------------------------------------------
+
+- name: Audit Fail2ban
+  ansible.builtin.include_tasks: fail2ban.yml
+  when: fail2ban_enabled | bool
+
+- name: Audit Docker
+  ansible.builtin.include_tasks: docker.yml
+  when: docker_enabled | bool
+
+# -------------------------------------------------------
+# 7. COMPLIANCE REPORT
 # -------------------------------------------------------
 
 - name: Display compliance report
@@ -198,7 +209,7 @@
       ========================================
 
 # -------------------------------------------------------
-# 7. PERSIST COMPLIANCE REPORT
+# 8. PERSIST COMPLIANCE REPORT
 # -------------------------------------------------------
 
 - name: Ensure compliance report directory exists on controller

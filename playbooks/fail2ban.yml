@@ -1,0 +1,8 @@
+---
+- name: Configure fail2ban
+  hosts: "{{ linux_target | default('linux_servers') }}"
+  become: true
+
+  roles:
+    - role: fail2ban
+      when: fail2ban_enabled | bool

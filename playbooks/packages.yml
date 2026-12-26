@@ -1,6 +1,6 @@
 ---
 - name: Configure baseline Linux packages
-  hosts: linux_servers
+  hosts: "{{ linux_target | default('linux_servers') }}"
   become: true
 
   roles:

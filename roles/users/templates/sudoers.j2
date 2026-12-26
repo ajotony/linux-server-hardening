@@ -1,0 +1,2 @@
+# Managed by Ansible. Do not edit manually.
+{{ admin_user }} ALL=(ALL:ALL) {{ 'NOPASSWD: ' if admin_sudo_passwordless | bool else '' }}ALL

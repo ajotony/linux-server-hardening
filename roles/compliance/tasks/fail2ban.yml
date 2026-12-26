@@ -1,0 +1,14 @@
+---
+- name: Inspect the Fail2ban SSH jail
+  ansible.builtin.command: fail2ban-client status sshd
+  register: compliance_jail
+  changed_when: false
+  failed_when: false
+
+- name: Record Fail2ban compliance
+  ansible.builtin.set_fact:
+    compliance_results: "{{ compliance_results + [item] }}"
+  loop:
+    - control: F2B-01
+      description: Fail2ban SSH jail is active
+      passed: "{{ compliance_jail.rc == 0 }}"

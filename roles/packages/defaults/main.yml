@@ -1,5 +1,5 @@
 ---
-baseline_packages:
+packages_baseline:
   - ca-certificates
   - curl
   - jq

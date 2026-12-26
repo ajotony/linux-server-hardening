@@ -7,5 +7,5 @@
 
 - name: Install baseline operational packages
   ansible.builtin.apt:
-    name: "{{ baseline_packages }}"
+    name: "{{ packages_baseline }}"
     state: present

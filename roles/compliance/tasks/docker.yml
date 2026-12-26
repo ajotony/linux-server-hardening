@@ -1,0 +1,39 @@
+---
+- name: Inspect the Docker daemon
+  ansible.builtin.command: docker info
+  register: compliance_docker
+  changed_when: false
+  failed_when: false
+
+- name: Read the Docker daemon configuration
+  ansible.builtin.command: cat /etc/docker/daemon.json
+  register: compliance_daemon
+  changed_when: false
+  failed_when: false
+
+- name: Inspect the docker group
+  ansible.builtin.command: getent group docker
+  register: compliance_docker_group
+  changed_when: false
+  failed_when: false
+
+- name: Record Docker compliance
+  ansible.builtin.set_fact:
+    compliance_results: "{{ compliance_results + [item] }}"
+  vars:
+    compliance_daemon_json: "{{ compliance_daemon.stdout | from_json if compliance_daemon.rc == 0 else {} }}"
+  loop:
+    - control: DOCKER-01
+      description: Docker daemon is running
+      passed: "{{ compliance_docker.rc == 0 }}"
+    - control: DOCKER-02
+      description: Containers cannot gain new privileges by default
+      passed: "{{ compliance_daemon_json['no-new-privileges'] | default(false) }}"
+    - control: DOCKER-03
+      description: Default-network ports bind to localhost
+      passed: "{{ compliance_daemon_json['ip'] | default('') == '127.0.0.1' }}"
+    - control: DOCKER-04
+      description: No accounts hold root-equivalent docker group access
+      passed: >-
+        {{ compliance_docker_group.rc == 0
+           and compliance_docker_group.stdout.split(':')[-1] | trim | length == 0 }}

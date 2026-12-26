@@ -1,6 +1,6 @@
 ---
 - name: Configure Linux time synchronization
-  hosts: linux_servers
+  hosts: "{{ linux_target | default('linux_servers') }}"
   become: true
 
   roles:

@@ -39,6 +39,8 @@ It follows a control-node architecture in which a centralized Ansible control no
 | packages | Baseline package installation |
 | time_sync | Chrony configuration |
 | firewall | UFW and kernel security configuration |
+| docker | Optional Docker installation and daemon hardening |
+| fail2ban | SSH brute-force protection |
 | compliance | Security control auditing and reporting |
 
 ## Network and Access Model

@@ -1,215 +1,94 @@
 # Linux Server Hardening & Compliance Automation
 
-An Ansible-based framework for automating Linux server configuration, security hardening, compliance auditing, and configuration drift remediation across Debian and Ubuntu environments.
+[![Ansible CI](https://github.com/ajotony/linux-server-hardening/actions/workflows/ansible-ci.yml/badge.svg)](https://github.com/ajotony/linux-server-hardening/actions/workflows/ansible-ci.yml)
 
-## Overview
+Ansible that hardens Debian and Ubuntu servers, audits the result control by control, and fixes drift.
 
-This project establishes a consistent Linux security baseline through reusable Ansible roles and playbooks.
+```mermaid
+flowchart LR
+    A[Fresh server] --> B[site.yml<br/>harden]
+    B --> C[audit.yml<br/>check each control]
+    C -->|all pass| D[Compliant]
+    C -->|drift found| E[remediate.yml]
+    E --> C
+```
 
-It automates administrative access management, SSH hardening, firewall configuration, kernel security settings, package management, and time synchronization.
+## What it configures
 
-It also provides automated compliance checks and remediation capabilities to identify and correct configuration drift.
-
-## Objectives
-
-- Standardize Linux server configurations.
-- Automate security hardening across managed servers.
-- Enforce secure SSH and administrative access.
-- Implement host-based firewall and kernel security controls.
-- Audit servers against defined security baselines.
-- Detect and remediate configuration drift.
-- Integrate automated configuration validation into CI.
-
-## Architecture
-
-The framework uses an Ansible control-node architecture.
-
-| Component | Responsibility |
+| Area | What it does |
 |---|---|
-| Ansible Control Node | Executes configuration and audit playbooks |
-| Managed Servers | Debian and Ubuntu Linux systems |
-| Ansible Roles | Reusable configuration and security tasks |
-| Inventory | Environment-specific host configuration |
-| Compliance Role | Evaluates implemented security controls |
-| GitHub | Version-controlled source of truth |
-| GitHub Actions | Automated CI validation |
+| Access | Dedicated admin user, key-only SSH, no root login, validated sudo policy |
+| Firewall | UFW: deny inbound, SSH only from your management network |
+| Kernel | Five network sysctl settings |
+| Fail2ban | Bans repeated SSH login failures |
+| Docker (optional) | Log rotation, no privilege escalation, localhost binding on the default network |
+| Baseline | Hostname, Chrony time sync, standard packages |
 
-GitHub Actions validates configuration changes, while Ansible executes configuration management and compliance operations from the control node.
+The audit reports up to 22 controls and saves a JSON report per host. See [Compliance](docs/compliance.md).
 
-## Technology Stack
+## Quick start
 
-- **Operating Systems:** Debian, Ubuntu
-- **Automation:** Ansible Core 2.17.14
-- **Security:** OpenSSH, UFW, Linux sysctl
-- **Time Synchronization:** Chrony
-- **Version Control:** Git and GitHub
-- **CI:** GitHub Actions
-- **Validation:** yamllint, Ansible syntax checks
-
-## Repository Structure
-
-```text
-linux-server-hardening/
-├── .github/workflows/
-├── docs/
-├── inventory/
-│   ├── staging/
-│   └── production/
-├── playbooks/
-├── roles/
-├── requirements.yml
-├── ansible.cfg
-├── .gitignore
-├── .yamllint
-├── LICENSE
-└── README.md
-```
-
-## Prerequisites
-
-**Control Node**
-- Linux operating system
-- Python 3
-- Ansible Core 2.17.14
-- OpenSSH client
-- Git
-
-**Managed Nodes**
-- Debian or Ubuntu
-- SSH access
-- Python 3
-- Administrative account with sudo privileges
-
-## Installation
-
-Clone the repository:
-
-```bash
-git clone <REPOSITORY_URL>
-cd linux-server-hardening
-```
-
-Install Ansible and validation dependencies:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-
-pip install ansible-core==2.17.14 yamllint ansible-lint
-```
-
-Install required collections:
+Needs Ansible Core 2.17 on your machine, and a server you can already reach over SSH with sudo.
 
 ```bash
 ansible-galaxy collection install -r requirements.yml
+
+export DEBIAN_LAB_HOST=<server ip>
+export UBUNTU_LAB_HOST=<server ip>
+export SSH_ALLOWED_SOURCE_CIDR=<your ip>/32
+export ADMIN_SSH_PUBLIC_KEY_FILE=~/.ssh/id_ed25519.pub
+
+ansible-playbook playbooks/audit.yml --limit debian-lab      # before: expect failures
+ansible-playbook playbooks/site.yml --limit debian-lab       # harden
+ansible-playbook playbooks/audit.yml --limit debian-lab      # after
 ```
+
+> Test on a disposable server first and keep console access.
+
+The audit exits with an error when any control fails, so it can gate a pipeline.
 
 ## Configuration
 
-Configure the appropriate environment inventory and supply the required server addresses, SSH management CIDR, and key paths through local environment variables.
+The policy lives in one file, [`playbooks/group_vars/all.yml`](playbooks/group_vars/all.yml), which both the
+configuration roles and the audit read. Override it per host in the inventory:
 
-Example:
-
-```bash
-export DEBIAN_LAB_HOST="DEBIAN_SERVER_IP"
-export UBUNTU_LAB_HOST="UBUNTU_SERVER_IP"
-export SSH_ALLOWED_SOURCE_CIDR="MANAGEMENT_IP/32"
-export ADMIN_SSH_PUBLIC_KEY_FILE="$HOME/.ssh/id_ed25519.pub"
-export ANSIBLE_PRIVATE_KEY_FILE="$HOME/.ssh/id_ed25519"
+```yaml
+docker_enabled: true          # install and harden Docker
+fail2ban_enabled: false       # turn Fail2ban off
+firewall_allowed_ports:
+  - {port: 443, proto: tcp}
 ```
 
-Do not commit private keys, plaintext credentials, or environment-specific secrets.
+## Design decisions
 
-Use Ansible Vault to protect sensitive variables.
+- **No lockouts.** SSH is allowed through UFW before UFW is enabled. Password login is only disabled after the
+  admin's key is confirmed. An invalid SSH change is rolled back and SSH is not reloaded.
+- **Fail closed.** The run stops if the management network is unset, because an empty value would open SSH to
+  everyone.
+- **One source of truth.** Configuration and audit share the same values, so they cannot disagree.
+- **IP forwarding is off, except on Docker hosts.** A normal server should not route traffic. Containers need
+  it, so the value follows `docker_enabled`.
+- **Docker and UFW.** Docker writes its own firewall rules, so UFW does not protect published ports. On the
+  default network they bind to `127.0.0.1`; Compose networks do not inherit this, so name the address there.
+- **No automatic `docker` group.** Membership is equivalent to root.
 
-## Usage
+## Testing
 
-Test connectivity:
+CI lints the code, applies the baseline to a throwaway runner with Docker enabled, applies it again to confirm
+nothing changes, then runs the audit. It deploys nothing.
 
-```bash
-ansible linux_servers -m ping
-```
+## Limitations
 
-Apply the complete configuration baseline:
-
-```bash
-ansible-playbook playbooks/site.yml
-```
-
-Run compliance auditing:
-
-```bash
-ansible-playbook playbooks/audit.yml
-```
-
-Remediate configuration drift:
-
-```bash
-ansible-playbook playbooks/remediate.yml
-```
-
-Target a specific server:
-
-```bash
-ansible-playbook playbooks/audit.yml --limit debian-lab
-```
-
-## Compliance Controls
-
-The framework implements 15 security controls across four categories:
-
-| Category | Controls |
-|---|---|
-| SSH Security | 3 |
-| Administrative Access | 3 |
-| Firewall | 3 |
-| Time Synchronization | 1 |
-| Kernel Security | 5 |
-
-Compliance results are generated through the compliance role and can be retained as JSON reports.
-
-See [Compliance Documentation](docs/compliance.md) for the full control definitions.
-
-## Continuous Integration
-
-GitHub Actions automatically validates changes submitted to the `main` branch through pushes and pull requests.
-
-The current workflow performs:
-
-- Ansible dependency installation.
-- YAML linting.
-- Ansible playbook syntax validation.
-
-The GitHub repository serves as the source of truth for approved configuration. GitHub Actions enforces automated validation, while actual server configuration is executed through the Ansible control node.
-
-CI validation does not constitute runtime testing or production deployment.
-
-## Security
-
-- Restrict SSH access to approved management networks.
-- Disable direct root SSH access.
-- Use SSH public-key authentication.
-- Protect private keys and sensitive credentials.
-- Encrypt sensitive Ansible variables using Ansible Vault.
-- Test firewall and SSH changes in staging.
-- Maintain a recovery path before applying remote access changes.
+- A passing audit shows only that these checks passed at that moment. It is not a certification.
+- Changing the SSH port is not supported.
+- Firewall rules added outside Ansible are not removed (the audit flags extra SSH rules).
+- Monitoring, patch management and provisioning are out of scope.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Deployment](docs/deployment.md)
-- [Compliance](docs/compliance.md)
-- [Security](docs/security.md)
-- [Recovery](docs/recovery.md)
+[Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Compliance](docs/compliance.md) ·
+[Security](docs/security.md) · [Recovery](docs/recovery.md)
 
-## Project Status
+## Licence
 
-The framework has been implemented and validated against the Debian lab environment, with all 15 implemented compliance controls passing.
-
-Ubuntu runtime validation remains pending successful connectivity and testing.
-
-## License
-
-Released under the [MIT License](LICENSE).
-
-Copyright (c) 2026 Anthony Ajibola-Ajo
+[MIT](LICENSE). Copyright (c) 2026 Anthony Ajibola-Ajo
